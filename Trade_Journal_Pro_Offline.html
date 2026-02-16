@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trade Journal Pro</title>
+<style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont;background:#0f172a;color:white;}
+.header{padding:20px;font-size:22px;font-weight:bold;text-align:center;background:#111827;}
+.container{padding:15px;}
+.card{background:#1e293b;padding:15px;border-radius:16px;margin-bottom:15px;box-shadow:0 4px 12px rgba(0,0,0,0.4);}
+input,select,button{width:100%;padding:10px;margin-top:8px;border-radius:10px;border:none;font-size:14px;}
+button{background:#3b82f6;color:white;font-weight:bold;}
+button:active{transform:scale(0.98);}
+.green{color:#22c55e;}
+.red{color:#ef4444;}
+.small{font-size:13px;opacity:0.8;}
+canvas{background:#111827;border-radius:12px;padding:10px;}
+</style>
+</head>
+<body>
+<div class="header">Trade Journal Pro</div>
+<div class="container">
+
+<div class="card">
+<b>Yeni İşlem</b>
+<input id="symbol" placeholder="Hisse Kodu">
+<input id="date" type="date">
+<select id="type">
+<option value="buy">Alış</option>
+<option value="sell">Satış</option>
+</select>
+<input id="price" type="number" placeholder="Fiyat">
+<input id="qty" type="number" placeholder="Adet">
+<button onclick="addTrade()">Kaydet</button>
+</div>
+
+<div class="card">
+<b>Açık Pozisyonlar</b>
+<div id="positions" class="small"></div>
+</div>
+
+<div class="card">
+<b>Günlük Performans</b>
+<div id="daily" class="small"></div>
+</div>
+
+<div class="card">
+<b>Kümülatif Kar Grafiği</b>
+<canvas id="chart" height="200"></canvas>
+</div>
+
+</div>
+
+<script>
+let trades = JSON.parse(localStorage.getItem("trades") || "[]");
+
+function save(){
+    localStorage.setItem("trades", JSON.stringify(trades));
+    render();
+}
+
+function addTrade(){
+    let symbol = document.getElementById("symbol").value.toUpperCase();
+    let date = document.getElementById("date").value;
+    let type = document.getElementById("type").value;
+    let price = parseFloat(document.getElementById("price").value);
+    let qty = parseFloat(document.getElementById("qty").value);
+    if(!symbol || !date || !price || !qty) return;
+    trades.push({symbol,date,type,price,qty});
+    save();
+}
+
+function calculate(){
+    let positions = {};
+    let daily = {};
+    let sorted = [...trades].sort((a,b)=>new Date(a.date)-new Date(b.date));
+
+    sorted.forEach(t=>{
+        if(!positions[t.symbol]) positions[t.symbol]=[];
+        if(t.type==="buy"){
+            positions[t.symbol].push({...t});
+        } else {
+            let remaining=t.qty;
+            while(remaining>0 && positions[t.symbol].length>0){
+                let buy=positions[t.symbol][0];
+                let used=Math.min(remaining,buy.qty);
+                let profit=(t.price-buy.price)*used;
+                if(!daily[t.date]) daily[t.date]=0;
+                daily[t.date]+=profit;
+                buy.qty-=used;
+                remaining-=used;
+                if(buy.qty===0) positions[t.symbol].shift();
+            }
+        }
+    });
+
+    return {positions,daily};
+}
+
+function render(){
+    let data = calculate();
+
+    let posHTML="";
+    Object.keys(data.positions).forEach(sym=>{
+        let totalQty=0,totalCost=0;
+        data.positions[sym].forEach(b=>{
+            totalQty+=b.qty;
+            totalCost+=b.qty*b.price;
+        });
+        if(totalQty>0){
+            let avg=(totalCost/totalQty).toFixed(2);
+            posHTML+=sym + " - " + totalQty + " adet | Ortalama: " + avg + " TL<br>";
+        }
+    });
+    document.getElementById("positions").innerHTML=posHTML || "Açık pozisyon yok";
+
+    let dailyHTML="";
+    Object.keys(data.daily).sort().forEach(d=>{
+        let val=data.daily[d];
+        dailyHTML+=d + " : <span class='" + (val>=0?"green":"red") + "'>" + val.toFixed(2) + " TL</span><br>";
+    });
+    document.getElementById("daily").innerHTML=dailyHTML || "Henüz kapanan işlem yok";
+
+    drawChart(data.daily);
+}
+
+function drawChart(daily){
+    let canvas=document.getElementById("chart");
+    let ctx=canvas.getContext("2d");
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    let dates=Object.keys(daily).sort();
+    if(dates.length===0) return;
+
+    let values=[];
+    let cum=0;
+    dates.forEach(d=>{
+        cum+=daily[d];
+        values.push(cum);
+    });
+
+    let max=Math.max(...values);
+    let min=Math.min(...values);
+
+    let padding=20;
+    let width=canvas.width;
+    let height=canvas.height;
+
+    ctx.strokeStyle="#3b82f6";
+    ctx.lineWidth=2;
+    ctx.beginPath();
+
+    values.forEach((v,i)=>{
+        let x=padding + (i*(width-2*padding)/(values.length-1));
+        let y=height-padding - ((v-min)/(max-min || 1))*(height-2*padding);
+        if(i===0) ctx.moveTo(x,y);
+        else ctx.lineTo(x,y);
+    });
+
+    ctx.stroke();
+}
+
+render();
+</script>
+
+</body>
+</html>
